@@ -1,0 +1,6 @@
+{
+  "name": "BROWKOLI — Browser Soal Nyaman Sekali",
+  "description": "Portal asesmen berbasis web pengganti Safe Exam Browser dengan konfigurasi terpusat di server, link akses pendek untuk siswa, pengingat mode silent HP, deteksi pindah tab anti-curang, dan navigasi kembali ke menu soal.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

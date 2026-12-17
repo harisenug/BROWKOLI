@@ -1,0 +1,326 @@
+{
+  "entities": {
+    "AssessmentPortal": {
+      "title": "AssessmentPortal",
+      "description": "Konfigurasi portal asesmen BROWKOLI yang dibuat oleh guru/proktor dengan kode link pendek, jenjang sekolah (SMP/SMA), daftar soal (Google Form atau CBT Native), dan jadwal akses.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Kode link pendek yang mudah diingat (misal uts-2026).",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-z0-9][a-z0-9_\\-]{2,31}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "UID Firebase guru atau pengelola pembuat portal.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "schoolName": {
+          "type": "string",
+          "description": "Nama sekolah atau institusi penyelenggara asesmen.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "schoolLevel": {
+          "type": "string",
+          "enum": ["SMP", "SMA"],
+          "description": "Jenjang sekolah (SMP atau SMA) untuk membedakan format soal PG Kompleks."
+        },
+        "requireParticipantPassword": {
+          "type": "boolean",
+          "description": "Opsional: wajibkan password kartu ujian peserta saat siswa masuk portal."
+        },
+        "title": {
+          "type": "string",
+          "description": "Judul asesmen atau ujian.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "intro": {
+          "type": "string",
+          "description": "Pengantar, tata tertib, atau keterangan asesmen untuk siswa.",
+          "maxLength": 2500
+        },
+        "schoolLogoDataUrl": {
+          "type": "string",
+          "description": "Logo sekolah terkompresi dalam format data URL atau string kosong.",
+          "maxLength": 180000
+        },
+        "links": {
+          "type": "array",
+          "description": "Daftar mata pelajaran (mode Google Form atau mode CBT Native)."
+        },
+        "antiCheat": {
+          "type": "object",
+          "description": "Pengaturan anti-curang dan perlindungan notifikasi HP."
+        },
+        "schedule": {
+          "type": "object",
+          "description": "Pengaturan jadwal waktu akses ujian (hari, tanggal, jam mulai dan selesai)."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Status apakah portal sedang aktif dan dapat diakses siswa."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembuatan portal (server timestamp)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Waktu pembaruan terakhir portal (server timestamp)."
+        }
+      },
+      "required": [
+        "code",
+        "ownerId",
+        "schoolName",
+        "title",
+        "intro",
+        "schoolLogoDataUrl",
+        "links",
+        "antiCheat",
+        "schedule",
+        "isActive",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamEvent": {
+      "title": "ExamEvent",
+      "description": "Catatan aktivitas dan pelanggaran anti-curang siswa selama mengerjakan asesmen.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentClass": { "type": "string", "maxLength": 40 },
+        "studentNumber": { "type": "string", "maxLength": 40 },
+        "subjectName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "eventType": {
+          "type": "string",
+          "enum": ["start", "brief_interruption", "violation", "locked", "completed"]
+        },
+        "detail": { "type": "string", "maxLength": 300 },
+        "violationCount": { "type": "integer" },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "studentName",
+        "studentClass",
+        "subjectName",
+        "eventType",
+        "detail",
+        "violationCount",
+        "deviceType",
+        "createdAt"
+      ]
+    },
+    "StudentSession": {
+      "title": "StudentSession",
+      "description": "Status sesi login siswa untuk monitoring pengawas dan reset login saat perangkat hang/error tanpa menghapus progres.",
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80,
+          "pattern": "^[a-z0-9_\\-]{3,80}$"
+        },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentClass": { "type": "string", "maxLength": 40 },
+        "studentNumber": { "type": "string", "maxLength": 40 },
+        "activeDeviceToken": { "type": "string", "maxLength": 64 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile"] },
+        "status": {
+          "type": "string",
+          "enum": ["online", "in_exam", "locked", "completed", "reset"]
+        },
+        "currentSubjectName": { "type": "string", "maxLength": 100 },
+        "completedLinkIds": { "type": "array" },
+        "violationCount": { "type": "integer" },
+        "loginCount": { "type": "integer" },
+        "lastDetail": { "type": "string", "maxLength": 300 },
+        "loginAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sessionId",
+        "studentName",
+        "studentClass",
+        "activeDeviceToken",
+        "deviceType",
+        "status",
+        "currentSubjectName",
+        "completedLinkIds",
+        "violationCount",
+        "loginCount",
+        "lastDetail",
+        "loginAt",
+        "lastSeenAt"
+      ]
+    },
+    "CbtQuestion": {
+      "title": "CbtQuestion",
+      "description": "Butir soal CBT Native (PG, PGK, MULTI, SA, Benar/Salah, Menjodohkan, Isian, Uraian) tanpa kunci jawaban.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "examId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "orderIndex": { "type": "integer" },
+        "type": {
+          "type": "string",
+          "enum": ["PG", "PGK", "MULTI", "SA", "BS", "JODOH", "ISIAN", "URAIAN"]
+        },
+        "prompt": { "type": "string", "maxLength": 5000 },
+        "stemImages": { "type": "array" },
+        "options": { "type": "array" },
+        "statements": { "type": "array" },
+        "pairs": { "type": "array" },
+        "matchOptions": { "type": "array" },
+        "points": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "examId",
+        "orderIndex",
+        "type",
+        "prompt",
+        "stemImages",
+        "options",
+        "statements",
+        "pairs",
+        "points",
+        "updatedAt"
+      ]
+    },
+    "CbtAnswerKeyDoc": {
+      "title": "CbtAnswerKeyDoc",
+      "description": "Kunci jawaban paket soal CBT Native yang hanya dapat diakses oleh guru pemilik portal.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "keys": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examId", "keys", "updatedAt"]
+    },
+    "CbtSubmission": {
+      "title": "CbtSubmission",
+      "description": "Lembar jawaban siswa pada mode CBT Native beserta skor manual uraian dari guru.",
+      "type": "object",
+      "properties": {
+        "examId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "examName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sessionId": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentClass": { "type": "string", "maxLength": 40 },
+        "studentNumber": { "type": "string", "maxLength": 40 },
+        "answers": { "type": "object" },
+        "manualScores": { "type": "object" },
+        "elapsedSeconds": { "type": "integer" },
+        "violationCount": { "type": "integer" },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile"] },
+        "submittedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "examId",
+        "examName",
+        "sessionId",
+        "studentName",
+        "studentClass",
+        "answers",
+        "manualScores",
+        "elapsedSeconds",
+        "violationCount",
+        "deviceType",
+        "submittedAt"
+      ]
+    },
+    "ExamParticipant": {
+      "title": "ExamParticipant",
+      "description": "Daftar peserta ujian, kartu peserta cetak, dan password opsional yang dikelola guru pemilik portal.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentClass": { "type": "string", "maxLength": 40 },
+        "studentNumber": { "type": "string", "maxLength": 40 },
+        "room": { "type": "string", "maxLength": 40 },
+        "password": { "type": "string", "maxLength": 32 },
+        "checkHash": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "studentName",
+        "studentClass",
+        "studentNumber",
+        "room",
+        "password",
+        "checkHash",
+        "updatedAt"
+      ]
+    },
+    "ParticipantCheck": {
+      "title": "ParticipantCheck",
+      "description": "Dokumen verifikasi password peserta berbasis hash SHA-256 (hanya mendukung get tunggal tanpa list).",
+      "type": "object",
+      "properties": {
+        "checkId": { "type": "string", "minLength": 8, "maxLength": 128 },
+        "participantId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentClass": { "type": "string", "maxLength": 40 },
+        "studentNumber": { "type": "string", "maxLength": 40 },
+        "room": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "checkId",
+        "participantId",
+        "studentName",
+        "studentClass",
+        "studentNumber",
+        "room"
+      ]
+    }
+  },
+  "firestore": {
+    "/portals/{portalId}": {
+      "schema": { "$ref": "#/entities/AssessmentPortal" },
+      "description": "Dokumen konfigurasi asesmen BROWKOLI yang diindeks berdasarkan kode pendek."
+    },
+    "/portals/{portalId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/ExamEvent" },
+      "description": "Log aktivitas dan deteksi anti-curang siswa pada suatu portal asesmen."
+    },
+    "/portals/{portalId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/StudentSession" },
+      "description": "Status sesi login aktif siswa untuk pemantauan pengawas dan fitur reset login tanpa kehilangan progres."
+    },
+    "/portals/{portalId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/CbtQuestion" },
+      "description": "Butir soal CBT Native (mendukung teks, gambar, dan 8 tipe soal SMP/SMA) tanpa kunci jawaban."
+    },
+    "/portals/{portalId}/answerKeys/{examId}": {
+      "schema": { "$ref": "#/entities/CbtAnswerKeyDoc" },
+      "description": "Kunci jawaban paket soal CBT yang hanya dapat dibaca dan diubah oleh guru pemilik portal."
+    },
+    "/portals/{portalId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/CbtSubmission" },
+      "description": "Hasil pengerjaan soal CBT siswa untuk dikoreksi otomatis dan diekspor guru."
+    },
+    "/portals/{portalId}/participants/{participantId}": {
+      "schema": { "$ref": "#/entities/ExamParticipant" },
+      "description": "Daftar peserta resmi, ruang, dan password kartu ujian (hanya dapat diakses guru pemilik portal)."
+    },
+    "/portals/{portalId}/participantChecks/{checkId}": {
+      "schema": { "$ref": "#/entities/ParticipantCheck" },
+      "description": "Indeks hash verifikasi password peserta ujian untuk pengecekan login siswa tanpa ekspos daftar peserta."
+    }
+  }
+}

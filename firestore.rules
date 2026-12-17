@@ -1,0 +1,477 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection test document (read-only single doc, no data stored)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Helper Primitives ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPortalCode(code) {
+      return code is string && code.size() >= 3 && code.size() <= 32 && code.matches('^[a-z0-9][a-z0-9_\\-]{2,31}$');
+    }
+
+    function isValidSessionId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 80 && id.matches('^[a-z0-9_\\-]{3,80}$');
+    }
+
+    function isPortalOwner(portalId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/portals/$(portalId))
+        && get(/databases/$(database)/documents/portals/$(portalId)).data.ownerId == request.auth.uid;
+    }
+
+    function isActivePortal(portalId) {
+      return exists(/databases/$(database)/documents/portals/$(portalId))
+        && get(/databases/$(database)/documents/portals/$(portalId)).data.isActive == true;
+    }
+
+    function isValidAntiCheat(ac) {
+      return ac is map
+        && ac.keys().hasAll(['maxViolations', 'mobileGraceSeconds', 'requireFullscreen', 'blockCopyPaste', 'proctorPinHash'])
+        && ac.keys().hasOnly(['maxViolations', 'mobileGraceSeconds', 'requireFullscreen', 'blockCopyPaste', 'proctorPinHash'])
+        && ac.maxViolations is int && ac.maxViolations >= 1 && ac.maxViolations <= 20
+        && ac.mobileGraceSeconds is int && ac.mobileGraceSeconds >= 0 && ac.mobileGraceSeconds <= 15
+        && ac.requireFullscreen is bool
+        && ac.blockCopyPaste is bool
+        && ac.proctorPinHash is string && ac.proctorPinHash.size() <= 128;
+    }
+
+    function isValidSchedule(sc) {
+      return sc is map
+        && sc.keys().hasAll(['enabled', 'startDate', 'endDate', 'startTime', 'endTime', 'allowedDays'])
+        && sc.keys().hasOnly(['enabled', 'startDate', 'endDate', 'startTime', 'endTime', 'allowedDays'])
+        && sc.enabled is bool
+        && sc.startDate is string && sc.startDate.size() <= 10
+        && sc.endDate is string && sc.endDate.size() <= 10
+        && sc.startTime is string && sc.startTime.size() <= 5
+        && sc.endTime is string && sc.endTime.size() <= 5
+        && sc.allowedDays is list && sc.allowedDays.size() <= 7
+        && (sc.allowedDays.size() == 0 || (sc.allowedDays[0] is int && sc.allowedDays[0] >= 0 && sc.allowedDays[0] <= 6));
+    }
+
+    function isValidFirstLink(links) {
+      return links.size() == 0 || (
+        links[0] is map
+        && links[0].keys().hasAll(['id', 'name', 'url'])
+        && links[0].keys().hasOnly(['id', 'name', 'url', 'mode', 'cbtSettings'])
+        && links[0].id is string && links[0].id.size() >= 1 && links[0].id.size() <= 64
+        && links[0].name is string && links[0].name.size() >= 1 && links[0].name.size() <= 100
+        && links[0].url is string && links[0].url.size() >= 8 && links[0].url.size() <= 1000
+        && (!('mode' in links[0]) || links[0].mode in ['gform', 'cbt'])
+      );
+    }
+
+    function isValidPortal(data, portalId) {
+      return data.keys().hasAll([
+          'code', 'ownerId', 'schoolName', 'title', 'intro',
+          'schoolLogoDataUrl', 'links', 'antiCheat', 'isActive',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'ownerId', 'schoolName', 'schoolLevel', 'requireParticipantPassword',
+          'title', 'intro', 'schoolLogoDataUrl', 'links', 'antiCheat', 'schedule',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && isValidPortalCode(data.code)
+        && data.code == portalId
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 120
+        && (!('schoolLevel' in data) || data.schoolLevel in ['SMP', 'SMA'])
+        && (!('requireParticipantPassword' in data) || data.requireParticipantPassword is bool)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.intro is string && data.intro.size() <= 2500
+        && data.schoolLogoDataUrl is string && data.schoolLogoDataUrl.size() <= 180000
+        && data.links is list && data.links.size() >= 1 && data.links.size() <= 25
+        && isValidFirstLink(data.links)
+        && isValidAntiCheat(data.antiCheat)
+        && (!('schedule' in data) || isValidSchedule(data.schedule))
+        && data.isActive is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExamEvent(data) {
+      return data.keys().hasAll([
+          'studentName', 'studentClass', 'subjectName',
+          'eventType', 'detail', 'violationCount',
+          'deviceType', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'studentName', 'studentClass', 'studentNumber', 'subjectName',
+          'eventType', 'detail', 'violationCount',
+          'deviceType', 'createdAt'
+        ])
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.studentClass is string && data.studentClass.size() <= 40
+        && (!('studentNumber' in data) || (data.studentNumber is string && data.studentNumber.size() <= 40))
+        && data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 100
+        && data.eventType in ['start', 'brief_interruption', 'violation', 'locked', 'completed']
+        && data.detail is string && data.detail.size() <= 300
+        && data.violationCount is int && data.violationCount >= 0 && data.violationCount <= 100
+        && data.deviceType in ['desktop', 'mobile']
+        && data.createdAt == request.time;
+    }
+
+    function isValidStudentSession(data, sessionId) {
+      return data.keys().hasAll([
+          'sessionId', 'studentName', 'studentClass', 'activeDeviceToken',
+          'deviceType', 'status', 'currentSubjectName', 'completedLinkIds',
+          'violationCount', 'loginCount', 'lastDetail', 'loginAt', 'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'sessionId', 'studentName', 'studentClass', 'studentNumber', 'activeDeviceToken',
+          'deviceType', 'status', 'currentSubjectName', 'completedLinkIds',
+          'violationCount', 'loginCount', 'lastDetail', 'loginAt', 'lastSeenAt'
+        ])
+        && isValidSessionId(data.sessionId)
+        && data.sessionId == sessionId
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.studentClass is string && data.studentClass.size() <= 40
+        && (!('studentNumber' in data) || (data.studentNumber is string && data.studentNumber.size() <= 40))
+        && data.activeDeviceToken is string && data.activeDeviceToken.size() <= 64
+        && data.deviceType in ['desktop', 'mobile']
+        && data.status in ['online', 'in_exam', 'locked', 'completed', 'reset']
+        && data.currentSubjectName is string && data.currentSubjectName.size() <= 100
+        && data.completedLinkIds is list && data.completedLinkIds.size() <= 25
+        && (data.completedLinkIds.size() == 0 || (data.completedLinkIds[0] is string && data.completedLinkIds[0].size() <= 64))
+        && data.violationCount is int && data.violationCount >= 0 && data.violationCount <= 100
+        && data.loginCount is int && data.loginCount >= 1 && data.loginCount <= 500
+        && data.lastDetail is string && data.lastDetail.size() <= 300
+        && data.loginAt is timestamp
+        && data.lastSeenAt is timestamp;
+    }
+
+    function isValidCbtQuestion(data, questionId) {
+      return data.keys().hasAll([
+          'id', 'examId', 'orderIndex', 'type', 'prompt',
+          'stemImages', 'options', 'statements', 'pairs', 'points', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'examId', 'orderIndex', 'type', 'prompt',
+          'stemImages', 'options', 'statements', 'pairs', 'matchOptions', 'points', 'updatedAt'
+        ])
+        && data.id is string && data.id == questionId && data.id.size() >= 1 && data.id.size() <= 64
+        && data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 64
+        && data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500
+        && data.type in ['PG', 'PGK', 'MULTI', 'SA', 'BS', 'JODOH', 'ISIAN', 'URAIAN']
+        && data.prompt is string && data.prompt.size() <= 5000
+        && data.stemImages is list && data.stemImages.size() <= 4
+        && (data.stemImages.size() == 0 || (data.stemImages[0] is string && data.stemImages[0].size() <= 220000))
+        && data.options is list && data.options.size() <= 6
+        && (data.options.size() == 0 || data.options[0] is map)
+        && data.statements is list && data.statements.size() <= 10
+        && (data.statements.size() == 0 || data.statements[0] is map)
+        && data.pairs is list && data.pairs.size() <= 10
+        && (data.pairs.size() == 0 || data.pairs[0] is map)
+        && (!('matchOptions' in data) || (data.matchOptions is list && data.matchOptions.size() <= 15 && (data.matchOptions.size() == 0 || (data.matchOptions[0] is string && data.matchOptions[0].size() <= 500))))
+        && (data.points is int || data.points is float) && data.points >= 0 && data.points <= 1000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidAnswerKeyDoc(data, examId) {
+      return data.keys().hasAll(['examId', 'keys', 'updatedAt'])
+        && data.keys().hasOnly(['examId', 'keys', 'updatedAt'])
+        && data.examId is string && data.examId == examId && data.examId.size() >= 1 && data.examId.size() <= 64
+        && data.keys is map && data.keys.size() <= 200
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSubmission(data) {
+      return data.keys().hasAll([
+          'examId', 'examName', 'sessionId', 'studentName', 'studentClass',
+          'answers', 'manualScores', 'elapsedSeconds', 'violationCount',
+          'deviceType', 'submittedAt'
+        ])
+        && data.keys().hasOnly([
+          'examId', 'examName', 'sessionId', 'studentName', 'studentClass', 'studentNumber',
+          'answers', 'manualScores', 'elapsedSeconds', 'violationCount',
+          'deviceType', 'submittedAt'
+        ])
+        && data.examId is string && data.examId.size() >= 1 && data.examId.size() <= 64
+        && data.examName is string && data.examName.size() >= 1 && data.examName.size() <= 100
+        && isValidSessionId(data.sessionId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.studentClass is string && data.studentClass.size() <= 40
+        && (!('studentNumber' in data) || (data.studentNumber is string && data.studentNumber.size() <= 40))
+        && data.answers is map && data.answers.size() <= 200
+        && data.manualScores is map && data.manualScores.size() <= 200
+        && data.elapsedSeconds is int && data.elapsedSeconds >= 0 && data.elapsedSeconds <= 86400
+        && data.violationCount is int && data.violationCount >= 0 && data.violationCount <= 100
+        && data.deviceType in ['desktop', 'mobile']
+        && data.submittedAt is timestamp;
+    }
+
+    function isValidParticipant(data, participantId) {
+      return data.keys().hasAll([
+          'id', 'studentName', 'studentClass', 'studentNumber', 'room', 'password', 'checkHash', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'studentName', 'studentClass', 'studentNumber', 'room', 'password', 'checkHash', 'updatedAt'
+        ])
+        && data.id is string && data.id == participantId && data.id.size() >= 1 && data.id.size() <= 64
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.studentClass is string && data.studentClass.size() <= 40
+        && data.studentNumber is string && data.studentNumber.size() <= 40
+        && data.room is string && data.room.size() <= 40
+        && data.password is string && data.password.size() <= 32
+        && data.checkHash is string && data.checkHash.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidParticipantCheck(data, checkId) {
+      return data.keys().hasAll([
+          'checkId', 'participantId', 'studentName', 'studentClass', 'studentNumber', 'room'
+        ])
+        && data.keys().hasOnly([
+          'checkId', 'participantId', 'studentName', 'studentClass', 'studentNumber', 'room'
+        ])
+        && data.checkId is string && data.checkId == checkId && data.checkId.size() >= 8 && data.checkId.size() <= 128
+        && data.participantId is string && data.participantId.size() >= 1 && data.participantId.size() <= 64
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80
+        && data.studentClass is string && data.studentClass.size() <= 40
+        && data.studentNumber is string && data.studentNumber.size() <= 40
+        && data.room is string && data.room.size() <= 40;
+    }
+
+    // --- Portals Collection ---
+    match /portals/{portalId} {
+      allow get: if isValidPortalCode(portalId) && (
+        resource == null ||
+        existing().isActive == true ||
+        (isSignedIn() && existing().ownerId == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidPortalCode(portalId)
+        && isValidPortal(incoming(), portalId)
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidPortalCode(portalId)
+        && existing().ownerId == request.auth.uid
+        && isValidPortal(incoming(), portalId)
+        && incoming().code == existing().code
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName', 'schoolLevel', 'requireParticipantPassword',
+            'title', 'intro', 'schoolLogoDataUrl',
+            'links', 'antiCheat', 'schedule', 'isActive', 'updatedAt'
+          ]) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['isActive', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidPortalCode(portalId)
+        && existing().ownerId == request.auth.uid;
+
+      // --- Exam Events Subcollection ---
+      match /events/{eventId} {
+        allow get: if isPortalOwner(portalId) && isValidPortalCode(portalId) && isValidId(eventId);
+        allow list: if isPortalOwner(portalId) && isValidPortalCode(portalId);
+        allow delete: if isVerifiedUser() && isPortalOwner(portalId) && isValidPortalCode(portalId) && isValidId(eventId);
+
+        allow create: if isValidPortalCode(portalId)
+          && isValidId(eventId)
+          && isValidExamEvent(incoming())
+          && isActivePortal(portalId);
+
+        allow update: if false;
+      }
+
+      // --- Student Login Sessions Subcollection ---
+      match /sessions/{sessionId} {
+        allow get: if isValidPortalCode(portalId)
+          && isValidSessionId(sessionId)
+          && (isPortalOwner(portalId) || isActivePortal(portalId));
+
+        allow list: if isPortalOwner(portalId) && isValidPortalCode(portalId);
+
+        allow create: if isValidPortalCode(portalId)
+          && isValidSessionId(sessionId)
+          && isValidStudentSession(incoming(), sessionId)
+          && incoming().loginAt == request.time
+          && incoming().lastSeenAt == request.time
+          && incoming().loginCount == 1
+          && isActivePortal(portalId);
+
+        allow update: if isValidPortalCode(portalId)
+          && isValidSessionId(sessionId)
+          && isValidStudentSession(incoming(), sessionId)
+          && incoming().sessionId == existing().sessionId
+          && incoming().studentName == existing().studentName
+          && incoming().studentClass == existing().studentClass
+          && incoming().loginAt == existing().loginAt
+          && incoming().lastSeenAt == request.time
+          && (
+            (
+              isVerifiedUser()
+              && isPortalOwner(portalId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'activeDeviceToken', 'status', 'currentSubjectName', 'lastDetail', 'lastSeenAt'
+              ])
+              && incoming().activeDeviceToken == ''
+              && incoming().status in ['reset', 'online']
+            ) ||
+            (
+              isActivePortal(portalId)
+              && (existing().activeDeviceToken == '' || existing().activeDeviceToken == incoming().activeDeviceToken)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'activeDeviceToken', 'deviceType', 'status', 'currentSubjectName',
+                'studentNumber', 'completedLinkIds', 'violationCount', 'loginCount', 'lastDetail', 'lastSeenAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidSessionId(sessionId);
+      }
+
+      // --- CBT Native Questions (No Answer Keys!) ---
+      match /questions/{questionId} {
+        allow get: if isValidPortalCode(portalId)
+          && isValidId(questionId)
+          && (isPortalOwner(portalId) || isActivePortal(portalId));
+
+        allow list: if isValidPortalCode(portalId)
+          && (isPortalOwner(portalId) || isActivePortal(portalId));
+
+        allow create: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(questionId)
+          && isValidCbtQuestion(incoming(), questionId);
+
+        allow update: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(questionId)
+          && isValidCbtQuestion(incoming(), questionId)
+          && incoming().id == existing().id
+          && incoming().examId == existing().examId;
+
+        allow delete: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(questionId);
+      }
+
+      // --- CBT Answer Keys (Strictly Teacher-Only!) ---
+      match /answerKeys/{examId} {
+        allow get, list: if isPortalOwner(portalId) && isValidPortalCode(portalId);
+
+        allow create, update: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(examId)
+          && isValidAnswerKeyDoc(incoming(), examId);
+
+        allow delete: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(examId);
+      }
+
+      // --- CBT Student Submissions (Student Create-Only, Teacher Read/Grade/Delete) ---
+      match /submissions/{submissionId} {
+        allow get: if isPortalOwner(portalId) && isValidPortalCode(portalId) && isValidId(submissionId);
+        allow list: if isPortalOwner(portalId) && isValidPortalCode(portalId);
+
+        allow create: if isValidPortalCode(portalId)
+          && isValidId(submissionId)
+          && isActivePortal(portalId)
+          && isValidSubmission(incoming())
+          && incoming().submittedAt == request.time
+          && incoming().manualScores.size() == 0;
+
+        // Teacher can grade manual essay scores
+        allow update: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(submissionId)
+          && isValidSubmission(incoming())
+          && incoming().examId == existing().examId
+          && incoming().sessionId == existing().sessionId
+          && incoming().submittedAt == existing().submittedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['manualScores']);
+
+        allow delete: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(submissionId);
+      }
+
+      // --- Exam Participants & Cards (Strictly Teacher-Only PII!) ---
+      match /participants/{participantId} {
+        allow get, list: if isPortalOwner(portalId) && isValidPortalCode(portalId);
+
+        allow create, update: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(participantId)
+          && isValidParticipant(incoming(), participantId);
+
+        allow delete: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(participantId);
+      }
+
+      // --- Hashed Participant Password Verification (Single-Get Only, Zero List!) ---
+      match /participantChecks/{checkId} {
+        allow get: if isValidPortalCode(portalId)
+          && isValidId(checkId)
+          && (isPortalOwner(portalId) || isActivePortal(portalId));
+
+        allow list: if false;
+
+        allow create, update: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(checkId)
+          && isValidParticipantCheck(incoming(), checkId);
+
+        allow delete: if isVerifiedUser()
+          && isPortalOwner(portalId)
+          && isValidPortalCode(portalId)
+          && isValidId(checkId);
+      }
+    }
+  }
+}
